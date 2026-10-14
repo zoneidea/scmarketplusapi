@@ -842,7 +842,7 @@ const handlePaymentNotify = async (payload = {}, options = {}) => {
       mch_order_no: normalized.mch_order_no,
       json: rawBody,
       controller: `${CALLBACK_CONTROLLER}_EXCEPTION`,
-    }).catch(() => {});
+    }).catch(() => { });
 
     return {
       result: "FAIL",
