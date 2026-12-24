@@ -147,3 +147,9 @@ reuse a verified backup. Configure an external cron at 02:00 Asia/Bangkok.
 See [setup, API contract, OAuth, locking impact, and restore instructions](docs/database-backup.md).
 **Configure OAuth credentials and encryption/token secrets before use.** The dump
 uses mysql2 directly (no mysqldump binary) and table read locks to include MyISAM consistently; writes wait during the dump.
+
+## Repair expired booth locks
+
+`POST /api/RepairBoothLocks` supports multiple booking dates and booth names, defaults to dry-run,
+and never expires a booth/date with an active booking in status 2, 3 or 5.
+See [authorization, date/name formats, apply prerequisites and request/response contract](docs/repair-booth-locks.md).

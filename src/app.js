@@ -13,6 +13,8 @@ const { notFound, errorHandler } = require("./middleware/error.middleware");
 
 const { backupRouter } = require("./routes/backup.routes");
 
+const { repairBoothLocksRouter } = require("./routes/repairBoothLocks.routes");
+
 const app = express();
 
 const captureRawBody = (req, res, buf) => {
@@ -112,6 +114,8 @@ app.use(
 app.use("/api/notifications", notificationRoutes);
 app.use("/api/firestore", firestoreRoutes);
 app.use("/api/booth-locks", boothLockRoutes);
+
+app.use("/api/RepairBoothLocks", repairBoothLocksRouter());
 
 app.use(notFound);
 app.use(errorHandler);
