@@ -28,7 +28,9 @@ replacement for the planned booking workflow.
 
 Set `dry_run:false` to apply after reviewing the dry-run results.
 Every date/name combination is considered. Dates: 1–31 input strings; names: 1–100;
-maximum 1000 normalized combinations or matched Firestore documents. Duplicate inputs are collapsed.
+maximum 1000 normalized combinations, 10000 candidate booth/date keys and 1000 existing Firestore
+documents. The document limit is checked AFTER Firestore existence filtering, not against every
+same-name master ID. Duplicate inputs are collapsed.
 
 Dates accept year-first YYYY-MM-DD (also / or .), day-first DD/MM/YYYY (also - or .),
 Thai/English full or abbreviated month names, Thai digits and Buddhist years. Numeric day-first
@@ -44,25 +46,30 @@ canonical database names. Unknown names are reported, not created or guessed.
 
 ## Selection and safety rules
 
-1. Query booking names in status **3** for the requested dates first, joined through
-   `btbooking_detail` and `btbooth`. Compare normalized requested names against that set per date.
-2. Query booking history for those dates and look up matching names in `btbooth` to obtain exact IDs,
-   including booths with no daily booking history. Consider every matched master booth on each requested date.
-   A name present in the status-3 set for that day is skipped, including other historical booth IDs
-   with the same normalized name. Only names absent from that day's status-3 set are eligible.
-   Statuses 2 and 5 do not block repair. Booths without daily history are eligible; names absent from the master/history lookup remain unmatched.
-3. Group eligible candidate rows by `bd_booth_id + date`, and use
-   `<bb_Id>_<YYYY-MM-DD>` in collection `boothLocks`; duplicate history does not duplicate writes.
-4. Read the Firestore document in a transaction, recheck SQL status for the exact booth/date and
-   the day's confirmed-name set on every transaction attempt, then update only
-   `confirmed:false, status:"expired"`. Empty SQL booking history does not block expiration.
-5. Missing Firestore documents are reported and never created. MySQL rows are never changed.
+1. Query status-3 bookings for the requested dates. Identify confirmed bookings by exact
+   `bd_booth_id + booking_date`, never by name alone: the same name may belong to different markets.
+2. Query booking history and the booth master to resolve requested normalized names to candidate IDs,
+   including booths with no booking history. Names absent from both lookups remain unmatched.
+3. Build exact `<bb_Id>_<YYYY-MM-DD>` keys and read `boothLocks` using batched `getAll` (100 refs per
+   batch). Both dry-run AND apply first retain only keys whose Firestore documents actually exist.
+   Missing documents contribute only to a summary count, not thousands of eligible result rows.
+4. For each existing document, skip if its exact booth ID/date has status 3. Otherwise dry-run reports
+   `would_expire`; it does not write. Status 2/5 and no daily history remain eligible as requested.
+5. Apply reads the same exact document in a Firestore transaction, rechecks SQL status for that exact
+   booth/date on retries, then updates only `confirmed:false, status:"expired"`. If the document
+   disappeared after discovery, return `document_missing`; never create a replacement.
 
-If different booth IDs share the requested name, **all matching IDs in btbooth** are considered for
-every requested date, even without booking history. A status-3 name on that date blocks every
-candidate sharing that normalized name. No market scope is inferred. This can include IDs from
-different markets or historical floor plans; inspect dry-run results before applying. The existing
-1000-document limit remains; narrow the request if exceeded. Unknown names remain unmatched.
+The results array contains only documents found in Firestore at discovery, with canonical MySQL
+names. Different IDs with the same name are checked independently, so status 3 on one ID does not
+block another ID. Candidate lookup may include other markets, but only existing exact Firestore
+keys survive. No market scope is inferred. Discovery read failure aborts before ANY apply writes.
+
+`summary` separates `candidate_count`, `firestore_matched_count`, `document_missing_count`,
+`active_booking_count`, `would_expire_count`, `expired_count`, and `error_count`.
+`document_missing_count` counts absent keys at initial discovery; a document deleted later appears
+as `document_missing` in results. `unmatched` means no MySQL booth-name candidate, not a missing
+Firestore document. Existing documents can legitimately still exceed the number of input names;
+the API does not invent a one-name/one-ID rule or arbitrarily choose a market.
 
 ## Response
 
@@ -73,7 +80,8 @@ different markets or historical floor plans; inspect dry-run results before appl
   "dry_run": false,
   "dates": ["2025-08-21"],
   "results": [{"doc_id":"15095_2025-08-21","booth_id":15095,"date":"2025-08-21","booth_name":"FT01","result":"expired"}],
-  "unmatched": []
+  "unmatched": [],
+  "summary": {"candidate_count":140,"firestore_matched_count":1,"document_missing_count":139,"active_booking_count":0,"would_expire_count":0,"expired_count":1,"error_count":0}
 }
 ```
 

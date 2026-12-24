@@ -44,6 +44,7 @@ async function repair(body, dependencies = {}) {
   const { dates, boothNames, dryRun } = normalizeRequest(body);
   const query = dependencies.query || require('../config/mysql').query;
   const expire = dependencies.expire || expireDocument;
+  const findExisting = dependencies.findExisting || findExistingDocuments;
   const bookingSelect = `SELECT bd.bd_booth_id AS booth_id,
     DATE_FORMAT(bd.bd_booking_date, '%Y-%m-%d') AS booking_date,
     bb.bb_Name AS booth_name, b.booking_status_id AS booking_status
@@ -52,14 +53,14 @@ async function repair(body, dependencies = {}) {
     INNER JOIN btbooth bb ON bb.bb_Id = bd.bd_booth_id
     WHERE bd.bd_booking_date IN (${dates.map(() => '?').join(',')})`;
   const confirmed = await query(`${bookingSelect} AND b.booking_status_id = 3`, dates);
-  const confirmedNames = new Set(confirmed.filter(row => active.has(Number(row.booking_status)) && typeof row.booth_name === 'string')
-    .map(row => `${row.booking_date}\0${normalizeName(row.booth_name)}`));
+  const confirmedIds = new Set(confirmed.filter(row => active.has(Number(row.booking_status)))
+    .map(row => `${row.booth_id}_${row.booking_date}`));
   const rows = await query(bookingSelect, dates);
   const groups = new Map();
   for (const row of rows) {
     if (typeof row.booth_name !== 'string' || !boothNames.includes(normalizeName(row.booth_name))) continue;
     const key = `${row.booth_id}_${row.booking_date}`;
-    if (!groups.has(key)) groups.set(key, { row, blocked: confirmedNames.has(`${row.booking_date}\0${normalizeName(row.booth_name)}`) });
+    if (!groups.has(key)) groups.set(key, { row, blocked: confirmedIds.has(key) });
     // All historical rows must be considered, not just records whose status is != 3.
     if (active.has(Number(row.booking_status))) groups.get(key).blocked = true;
   }
@@ -71,13 +72,16 @@ async function repair(body, dependencies = {}) {
       const key = `${booth.booth_id}_${date}`;
       if (!groups.has(key)) groups.set(key, {
         row: { ...booth, booking_date: date },
-        blocked: confirmedNames.has(`${date}\0${normalizeName(booth.booth_name)}`),
+        blocked: confirmedIds.has(key),
       });
     }
   }
-  if (groups.size > 1000) throw badRequest('More than 1000 matched booth/date documents; narrow the request');
+  if (groups.size > 10000) throw badRequest('More than 10000 candidate booth/date keys; narrow the request');
+  const existingIds = await findExisting([...groups.keys()]);
+  const matched = [...groups].filter(([docId]) => existingIds.has(docId));
+  if (matched.length > 1000) throw badRequest('More than 1000 existing Firestore documents; narrow the request');
   const results = [];
-  for (const [docId, { row, blocked }] of groups) {
+  for (const [docId, { row, blocked }] of matched) {
     const result = { doc_id: docId, booth_id: row.booth_id, date: row.booking_date, booth_name: row.booth_name.trim() };
     if (blocked) result.result = 'active_booking';
     else if (dryRun) result.result = 'would_expire';
@@ -88,11 +92,7 @@ async function repair(body, dependencies = {}) {
             FROM btbooking_detail bd INNER JOIN btbooking b ON b.booking_id = bd.bd_booking_id
             WHERE bd.bd_booth_id = ? AND bd.bd_booking_date = ?`, [row.booth_id, row.booking_date]);
           // No daily booking history is eligible; only a confirmed booking blocks repair.
-          if (latest.some(r => active.has(Number(r.booking_status)))) return true;
-          const confirmedNow = await query(`${bookingSelect} AND b.booking_status_id = 3`, dates);
-          return confirmedNow.some(r => r.booking_date === row.booking_date &&
-            typeof r.booth_name === 'string' && active.has(Number(r.booking_status)) &&
-            normalizeName(r.booth_name) === normalizeName(row.booth_name));
+          return latest.some(r => active.has(Number(r.booking_status)));
         });
       } catch { result.result = 'error'; }
     }
@@ -100,9 +100,30 @@ async function repair(body, dependencies = {}) {
   }
   const unmatched = [];
   for (const date of dates) for (const name of boothNames) {
-    if (!results.some(r => r.date === date && normalizeName(r.booth_name) === name)) unmatched.push({ date, booth_name: name });
+    if (![...groups.values()].some(({row}) => row.booking_date === date && normalizeName(row.booth_name) === name)) unmatched.push({ date, booth_name: name });
   }
-  return { success: !results.some(r => r.result === 'error'), dry_run: dryRun, dates, results, unmatched };
+  const summary = {
+    candidate_count: groups.size,
+    firestore_matched_count: matched.length,
+    document_missing_count: groups.size - matched.length,
+    active_booking_count: results.filter(r => r.result === 'active_booking').length,
+    would_expire_count: results.filter(r => r.result === 'would_expire').length,
+    expired_count: results.filter(r => r.result === 'expired').length,
+    error_count: results.filter(r => r.result === 'error').length,
+  };
+  return { summary, success: !results.some(r => r.result === 'error'), dry_run: dryRun, dates, results, unmatched };
+}
+async function findExistingDocuments(docIds, db) {
+  const existing = new Set();
+  if (!docIds.length) return existing;
+  db = db || require('../config/firebase').firestore();
+  const collection = db.collection('boothLocks');
+  for (let offset = 0; offset < docIds.length; offset += 100) {
+    const refs = docIds.slice(offset, offset + 100).map(id => collection.doc(id));
+    const snapshots = await db.getAll(...refs);
+    for (const snapshot of snapshots) if (snapshot.exists) existing.add(snapshot.id);
+  }
+  return existing;
 }
 async function expireDocument(docId, hasActiveBooking, db = require('../config/firebase').firestore()) {
   const ref = db.collection('boothLocks').doc(docId);
@@ -114,4 +135,4 @@ async function expireDocument(docId, hasActiveBooking, db = require('../config/f
     return 'expired';
   });
 }
-module.exports = { normalizeDate, normalizeName, normalizeRequest, repair, expireDocument };
+module.exports = { normalizeDate, normalizeName, normalizeRequest, repair, expireDocument, findExistingDocuments };
