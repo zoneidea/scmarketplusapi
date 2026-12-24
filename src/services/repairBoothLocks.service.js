@@ -63,6 +63,18 @@ async function repair(body, dependencies = {}) {
     // All historical rows must be considered, not just records whose status is != 3.
     if (active.has(Number(row.booking_status))) groups.get(key).blocked = true;
   }
+  // Master lookup supplies IDs even when no booking detail exists on the requested day.
+  const booths = await query('SELECT bb_Id AS booth_id, bb_Name AS booth_name FROM btbooth', []);
+  for (const booth of booths) {
+    if (typeof booth.booth_name !== 'string' || !boothNames.includes(normalizeName(booth.booth_name))) continue;
+    for (const date of dates) {
+      const key = `${booth.booth_id}_${date}`;
+      if (!groups.has(key)) groups.set(key, {
+        row: { ...booth, booking_date: date },
+        blocked: confirmedNames.has(`${date}\0${normalizeName(booth.booth_name)}`),
+      });
+    }
+  }
   if (groups.size > 1000) throw badRequest('More than 1000 matched booth/date documents; narrow the request');
   const results = [];
   for (const [docId, { row, blocked }] of groups) {
@@ -75,8 +87,8 @@ async function repair(body, dependencies = {}) {
           const latest = await query(`SELECT b.booking_status_id AS booking_status
             FROM btbooking_detail bd INNER JOIN btbooking b ON b.booking_id = bd.bd_booking_id
             WHERE bd.bd_booth_id = ? AND bd.bd_booking_date = ?`, [row.booth_id, row.booking_date]);
-          // Missing SQL evidence after concurrent edits is unsafe to repair.
-          if (!latest.length || latest.some(r => active.has(Number(r.booking_status)))) return true;
+          // No daily booking history is eligible; only a confirmed booking blocks repair.
+          if (latest.some(r => active.has(Number(r.booking_status)))) return true;
           const confirmedNow = await query(`${bookingSelect} AND b.booking_status_id = 3`, dates);
           return confirmedNow.some(r => r.booking_date === row.booking_date &&
             typeof r.booth_name === 'string' && active.has(Number(r.booking_status)) &&

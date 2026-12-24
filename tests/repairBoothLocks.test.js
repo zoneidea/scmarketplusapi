@@ -30,7 +30,7 @@ test('starts from booking dates, deduplicates histories and skips only status 3 
  assert.ok(api);
  for (const status of [2,3,5]) {
   const writes=[];
-  const result=await api.repair({dates:['21/08/2025'],booth_names:['ft01','ft02'],dry_run:false},{query:async(sql, params)=>rows.map(r=>r.booking_status===3?{...r,booking_status:status}:r).filter(r=>params.length===1 || r.booth_id===params[0]),expire:async(id,check)=>{assert.equal(await check(),false);writes.push(id);return 'expired';}});
+  const result=await api.repair({dates:['21/08/2025'],booth_names:['ft01','ft02'],dry_run:false},{query:async(sql, params)=>rows.map(r=>r.booking_status===3?{...r,booking_status:status}:r).filter(r=>params.length!==2 || r.booth_id===params[0]),expire:async(id,check)=>{assert.equal(await check(),false);writes.push(id);return 'expired';}});
   assert.deepEqual(writes,status===3?['15095_2025-08-21']:['15095_2025-08-21','15096_2025-08-21']);
   assert.equal(result.results.find(r=>r.booth_id===15096).result,status===3?'active_booking':'expired');
  }
@@ -43,7 +43,7 @@ test('dry run and unmatched names never write Firestore',async()=>{
 });
 test('rechecks active status inside Firestore transaction and reports late booking',async()=>{
  assert.ok(api);let calls=0;
- const result=await api.repair({dates:['2025-08-21'],booth_names:['FT01'],dry_run:false},{query:async()=>++calls<=2?rows:[{...rows[0],booking_status:3}],expire:async(id,check)=>await check()?'active_booking':'expired'});
+ const result=await api.repair({dates:['2025-08-21'],booth_names:['FT01'],dry_run:false},{query:async()=>++calls<=3?rows:[{...rows[0],booking_status:3}],expire:async(id,check)=>await check()?'active_booking':'expired'});
  assert.equal(result.results[0].result,'active_booking');
 });
 test('returns per-document failure without claiming entire repair succeeded',async()=>{
@@ -62,7 +62,7 @@ test('Firestore adapter updates only existing document with exact expired fields
  db.runTransaction=fn=>fn({get:async()=>({exists:false}),update:()=>assert.fail('do not create')});
  assert.equal(await api.expireDocument('15095_2025-08-21',async()=>false,db),'document_missing');
 });
-test('compares requested names to status-3 names per day, excludes absent history',async()=>{
+test('compares requested names to status-3 names per day, includes master booths on other dates',async()=>{
  const dates=['2025-08-21','2025-08-22'];
  const history=[
   {booth_id:1,booking_date:dates[0],booth_name:'FT01',booking_status:4},
@@ -76,5 +76,16 @@ test('compares requested names to status-3 names per day, excludes absent histor
  assert.equal(result.results.find(r=>r.booth_id===1).result,'active_booking');
  assert.equal(result.results.find(r=>r.booth_id===3).result,'would_expire');
  assert.equal(result.results.find(r=>r.booth_id===4).result,'would_expire');
- assert.equal(result.unmatched.length,3);
+ assert.equal(result.unmatched.length,2);
+ assert.equal(result.results.find(r=>r.booth_id===3 && r.date===dates[1]).result,'would_expire');
+});
+test('repairs known master booths with no booking history, but not unknown names',async()=>{
+ const written=[];
+ const result=await api.repair({dates:['2025-08-21','2025-08-22'],booth_names:['FT03','unknown'],dry_run:false},{
+  query:async sql=>sql.includes('FROM btbooth')?[{booth_id:99,booth_name:' FT๐๓ '}]:[],
+  expire:async(id,check)=>{assert.equal(await check(),false);written.push(id);return 'expired';}
+ });
+ assert.deepEqual(written,['99_2025-08-21','99_2025-08-22']);
+ assert.equal(result.unmatched.length,2);
+ assert.ok(result.unmatched.every(r=>r.booth_name==='UNKNOWN'));
 });

@@ -46,21 +46,23 @@ canonical database names. Unknown names are reported, not created or guessed.
 
 1. Query booking names in status **3** for the requested dates first, joined through
    `btbooking_detail` and `btbooth`. Compare normalized requested names against that set per date.
-2. Query booking history for those dates to obtain the exact `bd_booth_id` of requested names.
+2. Query booking history for those dates and look up matching names in `btbooth` to obtain exact IDs,
+   including booths with no daily booking history. Consider every matched master booth on each requested date.
    A name present in the status-3 set for that day is skipped, including other historical booth IDs
    with the same normalized name. Only names absent from that day's status-3 set are eligible.
-   Statuses 2 and 5 do not block repair. Names without any history for that day remain unmatched.
-3. Group eligible historical rows by `bd_booth_id + date`, and use
+   Statuses 2 and 5 do not block repair. Booths without daily history are eligible; names absent from the master/history lookup remain unmatched.
+3. Group eligible candidate rows by `bd_booth_id + date`, and use
    `<bb_Id>_<YYYY-MM-DD>` in collection `boothLocks`; duplicate history does not duplicate writes.
 4. Read the Firestore document in a transaction, recheck SQL status for the exact booth/date and
    the day's confirmed-name set on every transaction attempt, then update only
-   `confirmed:false, status:"expired"`. Missing SQL history is skipped.
+   `confirmed:false, status:"expired"`. Empty SQL booking history does not block expiration.
 5. Missing Firestore documents are reported and never created. MySQL rows are never changed.
 
-If different booth IDs share the requested name and have bookings on the requested date, **all**
-those IDs are candidates, but a status-3 name on that date blocks every candidate sharing that name. The request is intentionally date/name scoped, not market
-scoped. Inspect dry-run if that is broader than intended. A booth with no booking details for the
-requested date is unmatched; this endpoint does not scan all booths to invent candidate IDs.
+If different booth IDs share the requested name, **all matching IDs in btbooth** are considered for
+every requested date, even without booking history. A status-3 name on that date blocks every
+candidate sharing that normalized name. No market scope is inferred. This can include IDs from
+different markets or historical floor plans; inspect dry-run results before applying. The existing
+1000-document limit remains; narrow the request if exceeded. Unknown names remain unmatched.
 
 ## Response
 
