@@ -1,7 +1,7 @@
 const express = require('express');
 const crypto = require('node:crypto');
 const { repair } = require('../services/repairBoothLocks.service');
-function repairBoothLocksRouter({ run = repair, env = process.env, audit = record => console.info(JSON.stringify(record)) } = {}) {
+function repairBoothLocksRouter({ run = repair, audit = record => console.info(JSON.stringify(record)) } = {}) {
   const router = express.Router();
   router.use((req, res, next) => {
     res.set('Cache-Control', 'no-store');
@@ -10,9 +10,6 @@ function repairBoothLocksRouter({ run = repair, env = process.env, audit = recor
   router.post(['/', '/index'], async (req, res) => {
     const requestId = crypto.randomUUID();
     try {
-      // SQL and Firestore cannot commit atomically. Existing booking writers do not share a lock.
-      // Apply is permitted only during an operator-confirmed pause of all booking/payment writers.
-      if (req.body?.dry_run === false && env.BOOTH_REPAIR_WRITERS_PAUSED !== 'true') return res.status(409).json({ success: false, message: 'Pause booking/payment writers and configure BOOTH_REPAIR_WRITERS_PAUSED=true before applying repairs' });
       audit({ event: 'booth_repair_started', request_id: requestId, actor: 'anonymous', dry_run: req.body?.dry_run !== false });
       const result = await run(req.body);
       audit({ event: 'booth_repair_completed', request_id: requestId, ...result });

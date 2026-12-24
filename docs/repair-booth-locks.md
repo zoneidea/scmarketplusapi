@@ -6,17 +6,15 @@ This independent maintenance endpoint does not implement the API migration plan.
 ## Configuration
 
 No Bearer authentication or token configuration is required for this endpoint.
-Requests are anonymous; any caller able to reach the endpoint can submit dry runs and, while
-apply is enabled, repairs. Audit records identify the actor as anonymous, not a verified operator.
+Requests are anonymous; any caller able to reach the endpoint can submit dry runs and
+apply repairs. Audit records identify the actor as anonymous, not a verified operator.
 Uses the default MySQL/Firebase configuration; no request can select a database/project.
 
-Dry-run is the default. Before applying, pause **all** booking, admin booking, payment callback and
-expiry writers (queue callback delivery safely), then set `BOOTH_REPAIR_WRITERS_PAUSED=true`.
-Reset that flag before resuming writers. The flag is an operator assertion; it does not pause anything.
-Without it, `dry_run:false` returns 409. MySQL and Firestore cannot commit atomically; the existing
-writers do not share a transaction/lease with this endpoint. Rechecking SQL inside the Firestore
-transaction reduces stale updates but does not make concurrent cross-database repairs atomic.
-Do not apply while any such writer is still running.
+Dry-run is the default. Set `dry_run:false` to apply; no pause flag or extra endpoint-specific
+environment configuration is required. MySQL and Firestore cannot commit atomically. The SQL
+recheck inside the Firestore transaction cannot guarantee protection against simultaneous booking
+or payment writes to MySQL. This temporary endpoint must not be treated as a concurrency-safe
+replacement for the planned booking workflow.
 
 ## Request
 
@@ -28,7 +26,7 @@ Do not apply while any such writer is still running.
 }
 ```
 
-Set `dry_run:false` to apply after reviewing the dry-run results and pausing writers.
+Set `dry_run:false` to apply after reviewing the dry-run results.
 Every date/name combination is considered. Dates: 1–31 input strings; names: 1–100;
 maximum 1000 normalized combinations or matched Firestore documents. Duplicate inputs are collapsed.
 
@@ -74,7 +72,7 @@ requested date is unmatched; this endpoint does not scan all booths to invent ca
 
 Per-document result: `active_booking`, `would_expire`, `expired`, `document_missing`, or `error`.
 200: completed (including skips/unmatched); 207: some documents failed (`success:false`, inspect results).
-400: invalid input/limits; 405: unsupported method; 409: writers not confirmed paused;
+400: invalid input/limits; 405: unsupported method;
 500: unexpected failure (details are not sent to clients).
 An error does not roll back documents already repaired; rerunning is idempotent subject to new SQL checks.
 
