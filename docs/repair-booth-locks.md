@@ -3,10 +3,11 @@
 POST `/api/RepairBoothLocks` (also `/api/RepairBoothLocks/index`).
 This independent maintenance endpoint does not implement the API migration plan.
 
-## Configuration and authorization
+## Configuration
 
-Set a dedicated `BOOTH_REPAIR_API_TOKEN` of at least 32 characters through server secret configuration.
-Send `Authorization: Bearer <BOOTH_REPAIR_API_TOKEN>`. Do not put the secret in a URL or commit it.
+No Bearer authentication or token configuration is required for this endpoint.
+Requests are anonymous; any caller able to reach the endpoint can submit dry runs and, while
+apply is enabled, repairs. Audit records identify the actor as anonymous, not a verified operator.
 Uses the default MySQL/Firebase configuration; no request can select a database/project.
 
 Dry-run is the default. Before applying, pause **all** booking, admin booking, payment callback and
@@ -73,11 +74,11 @@ requested date is unmatched; this endpoint does not scan all booths to invent ca
 
 Per-document result: `active_booking`, `would_expire`, `expired`, `document_missing`, or `error`.
 200: completed (including skips/unmatched); 207: some documents failed (`success:false`, inspect results).
-400: invalid input/limits; 401: bearer invalid; 405: unsupported method; 409: writers not confirmed paused;
-503: secret not configured; 500: unexpected failure (details are not sent to clients).
+400: invalid input/limits; 405: unsupported method; 409: writers not confirmed paused;
+500: unexpected failure (details are not sent to clients).
 An error does not roll back documents already repaired; rerunning is idempotent subject to new SQL checks.
 
-Structured start/completion/failure logs use a request ID, a dedicated operator principal and per-document
+Structured start/completion/failure logs use a request ID, an anonymous actor and per-document
 outcomes, without tokens or member data. Operators must retain these logs using existing infrastructure.
-Deploying the `v2` commit and setting the environment values is required before the public URL is usable;
+Deploying the `v2` commit is required before the public URL is usable;
 pushing code does not by itself deploy this endpoint.

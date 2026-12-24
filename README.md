@@ -152,4 +152,4 @@ uses mysql2 directly (no mysqldump binary) and table read locks to include MyISA
 
 `POST /api/RepairBoothLocks` supports multiple booking dates and booth names, defaults to dry-run,
 and never expires a booth/date with an active booking in status 2, 3 or 5.
-See [authorization, date/name formats, apply prerequisites and request/response contract](docs/repair-booth-locks.md).
+See [date/name formats, apply prerequisites and request/response contract](docs/repair-booth-locks.md).
