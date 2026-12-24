@@ -44,18 +44,22 @@ async function repair(body, dependencies = {}) {
   const { dates, boothNames, dryRun } = normalizeRequest(body);
   const query = dependencies.query || require('../config/mysql').query;
   const expire = dependencies.expire || expireDocument;
-  const rows = await query(`SELECT bd.bd_booth_id AS booth_id,
+  const bookingSelect = `SELECT bd.bd_booth_id AS booth_id,
     DATE_FORMAT(bd.bd_booking_date, '%Y-%m-%d') AS booking_date,
     bb.bb_Name AS booth_name, b.booking_status_id AS booking_status
     FROM btbooking_detail bd
     INNER JOIN btbooking b ON b.booking_id = bd.bd_booking_id
     INNER JOIN btbooth bb ON bb.bb_Id = bd.bd_booth_id
-    WHERE bd.bd_booking_date IN (${dates.map(() => '?').join(',')})`, dates);
+    WHERE bd.bd_booking_date IN (${dates.map(() => '?').join(',')})`;
+  const confirmed = await query(`${bookingSelect} AND b.booking_status_id = 3`, dates);
+  const confirmedNames = new Set(confirmed.filter(row => active.has(Number(row.booking_status)) && typeof row.booth_name === 'string')
+    .map(row => `${row.booking_date}\0${normalizeName(row.booth_name)}`));
+  const rows = await query(bookingSelect, dates);
   const groups = new Map();
   for (const row of rows) {
     if (typeof row.booth_name !== 'string' || !boothNames.includes(normalizeName(row.booth_name))) continue;
     const key = `${row.booth_id}_${row.booking_date}`;
-    if (!groups.has(key)) groups.set(key, { row, blocked: false });
+    if (!groups.has(key)) groups.set(key, { row, blocked: confirmedNames.has(`${row.booking_date}\0${normalizeName(row.booth_name)}`) });
     // All historical rows must be considered, not just records whose status is != 3.
     if (active.has(Number(row.booking_status))) groups.get(key).blocked = true;
   }
@@ -72,7 +76,11 @@ async function repair(body, dependencies = {}) {
             FROM btbooking_detail bd INNER JOIN btbooking b ON b.booking_id = bd.bd_booking_id
             WHERE bd.bd_booth_id = ? AND bd.bd_booking_date = ?`, [row.booth_id, row.booking_date]);
           // Missing SQL evidence after concurrent edits is unsafe to repair.
-          return !latest.length || latest.some(r => active.has(Number(r.booking_status)));
+          if (!latest.length || latest.some(r => active.has(Number(r.booking_status)))) return true;
+          const confirmedNow = await query(`${bookingSelect} AND b.booking_status_id = 3`, dates);
+          return confirmedNow.some(r => r.booking_date === row.booking_date &&
+            typeof r.booth_name === 'string' && active.has(Number(r.booking_status)) &&
+            normalizeName(r.booth_name) === normalizeName(row.booth_name));
         });
       } catch { result.result = 'error'; }
     }

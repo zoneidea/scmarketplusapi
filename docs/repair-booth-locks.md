@@ -44,17 +44,21 @@ canonical database names. Unknown names are reported, not created or guessed.
 
 ## Selection and safety rules
 
-1. Start from `btbooking_detail.bd_booking_date`, join `btbooking` and `btbooth`, then match names.
-2. Group history by exact `bd_booth_id + date`. If **any** row has status 3, skip that document.
-   Statuses 2 and 5 do not block repair; they are eligible for expiration as explicitly requested.
-   Filtering only `status != 3` would incorrectly let an old expired row unlock a confirmed booking.
-3. Without a status-3 booking, use `<bb_Id>_<YYYY-MM-DD>` in collection `boothLocks`.
-4. Read the Firestore document in a transaction, recheck SQL status on every transaction attempt,
-   then update only `confirmed:false, status:"expired"`. Missing SQL evidence is skipped.
+1. Query booking names in status **3** for the requested dates first, joined through
+   `btbooking_detail` and `btbooth`. Compare normalized requested names against that set per date.
+2. Query booking history for those dates to obtain the exact `bd_booth_id` of requested names.
+   A name present in the status-3 set for that day is skipped, including other historical booth IDs
+   with the same normalized name. Only names absent from that day's status-3 set are eligible.
+   Statuses 2 and 5 do not block repair. Names without any history for that day remain unmatched.
+3. Group eligible historical rows by `bd_booth_id + date`, and use
+   `<bb_Id>_<YYYY-MM-DD>` in collection `boothLocks`; duplicate history does not duplicate writes.
+4. Read the Firestore document in a transaction, recheck SQL status for the exact booth/date and
+   the day's confirmed-name set on every transaction attempt, then update only
+   `confirmed:false, status:"expired"`. Missing SQL history is skipped.
 5. Missing Firestore documents are reported and never created. MySQL rows are never changed.
 
 If different booth IDs share the requested name and have bookings on the requested date, **all**
-those IDs are considered independently. The request is intentionally date/name scoped, not market
+those IDs are candidates, but a status-3 name on that date blocks every candidate sharing that name. The request is intentionally date/name scoped, not market
 scoped. Inspect dry-run if that is broader than intended. A booth with no booking details for the
 requested date is unmatched; this endpoint does not scan all booths to invent candidate IDs.
 

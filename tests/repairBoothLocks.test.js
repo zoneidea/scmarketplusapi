@@ -43,7 +43,7 @@ test('dry run and unmatched names never write Firestore',async()=>{
 });
 test('rechecks active status inside Firestore transaction and reports late booking',async()=>{
  assert.ok(api);let calls=0;
- const result=await api.repair({dates:['2025-08-21'],booth_names:['FT01'],dry_run:false},{query:async()=>++calls===1?rows:[{...rows[0],booking_status:3}],expire:async(id,check)=>await check()?'active_booking':'expired'});
+ const result=await api.repair({dates:['2025-08-21'],booth_names:['FT01'],dry_run:false},{query:async()=>++calls<=2?rows:[{...rows[0],booking_status:3}],expire:async(id,check)=>await check()?'active_booking':'expired'});
  assert.equal(result.results[0].result,'active_booking');
 });
 test('returns per-document failure without claiming entire repair succeeded',async()=>{
@@ -61,4 +61,20 @@ test('Firestore adapter updates only existing document with exact expired fields
  assert.equal(updates.length,1);
  db.runTransaction=fn=>fn({get:async()=>({exists:false}),update:()=>assert.fail('do not create')});
  assert.equal(await api.expireDocument('15095_2025-08-21',async()=>false,db),'document_missing');
+});
+test('compares requested names to status-3 names per day, excludes absent history',async()=>{
+ const dates=['2025-08-21','2025-08-22'];
+ const history=[
+  {booth_id:1,booking_date:dates[0],booth_name:'FT01',booking_status:4},
+  {booth_id:2,booking_date:dates[0],booth_name:'FT01',booking_status:3},
+  {booth_id:3,booking_date:dates[0],booth_name:'FT02',booking_status:2},
+  {booth_id:4,booking_date:dates[1],booth_name:'FT01',booking_status:5},
+ ];
+ const calls=[];
+ const result=await api.repair({dates,booth_names:['FT01','FT02','FT03']},{query:async(sql)=>{calls.push(sql);return sql.includes('AND b.booking_status_id = 3')?history.filter(r=>r.booking_status===3):history;}});
+ assert.match(calls[0],/AND b\.booking_status_id = 3/);
+ assert.equal(result.results.find(r=>r.booth_id===1).result,'active_booking');
+ assert.equal(result.results.find(r=>r.booth_id===3).result,'would_expire');
+ assert.equal(result.results.find(r=>r.booth_id===4).result,'would_expire');
+ assert.equal(result.unmatched.length,3);
 });
