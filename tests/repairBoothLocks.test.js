@@ -26,13 +26,13 @@ const rows = [
  {booth_id:15096,booking_date:'2025-08-21',booth_name:'FT02',booking_status:4},
  {booth_id:15096,booking_date:'2025-08-21',booth_name:'FT02',booking_status:3},
 ];
-test('starts from booking dates, deduplicates histories and never expires active 2/3/5', async () => {
+test('starts from booking dates, deduplicates histories and skips only status 3 and expires statuses 2 and 5', async () => {
  assert.ok(api);
  for (const status of [2,3,5]) {
   const writes=[];
   const result=await api.repair({dates:['21/08/2025'],booth_names:['ft01','ft02'],dry_run:false},{query:async(sql, params)=>rows.map(r=>r.booking_status===3?{...r,booking_status:status}:r).filter(r=>params.length===1 || r.booth_id===params[0]),expire:async(id,check)=>{assert.equal(await check(),false);writes.push(id);return 'expired';}});
-  assert.deepEqual(writes,['15095_2025-08-21']);
-  assert.equal(result.results.find(r=>r.booth_id===15096).result,'active_booking');
+  assert.deepEqual(writes,status===3?['15095_2025-08-21']:['15095_2025-08-21','15096_2025-08-21']);
+  assert.equal(result.results.find(r=>r.booth_id===15096).result,status===3?'active_booking':'expired');
  }
 });
 test('dry run and unmatched names never write Firestore',async()=>{
@@ -43,7 +43,7 @@ test('dry run and unmatched names never write Firestore',async()=>{
 });
 test('rechecks active status inside Firestore transaction and reports late booking',async()=>{
  assert.ok(api);let calls=0;
- const result=await api.repair({dates:['2025-08-21'],booth_names:['FT01'],dry_run:false},{query:async()=>++calls===1?rows:[{...rows[0],booking_status:5}],expire:async(id,check)=>await check()?'active_booking':'expired'});
+ const result=await api.repair({dates:['2025-08-21'],booth_names:['FT01'],dry_run:false},{query:async()=>++calls===1?rows:[{...rows[0],booking_status:3}],expire:async(id,check)=>await check()?'active_booking':'expired'});
  assert.equal(result.results[0].result,'active_booking');
 });
 test('returns per-document failure without claiming entire repair succeeded',async()=>{

@@ -1,4 +1,4 @@
-const active = new Set([2, 3, 5]);
+const active = new Set([3]);
 const badRequest = message => Object.assign(new Error(message), { statusCode: 400 });
 const digits = value => value.replace(/[๐-๙]/g, c => String('๐๑๒๓๔๕๖๗๘๙'.indexOf(c)));
 const normalizeName = value => digits(value.normalize('NFKC')).replace(/\s+/gu, '').toUpperCase();

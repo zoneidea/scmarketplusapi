@@ -45,9 +45,10 @@ canonical database names. Unknown names are reported, not created or guessed.
 ## Selection and safety rules
 
 1. Start from `btbooking_detail.bd_booking_date`, join `btbooking` and `btbooth`, then match names.
-2. Group history by exact `bd_booth_id + date`. If **any** row has status 2, 3 or 5, skip that document.
-   Filtering only `status != 3` would incorrectly let an old expired row unlock an active booking.
-3. Without an active booking, use `<bb_Id>_<YYYY-MM-DD>` in collection `boothLocks`.
+2. Group history by exact `bd_booth_id + date`. If **any** row has status 3, skip that document.
+   Statuses 2 and 5 do not block repair; they are eligible for expiration as explicitly requested.
+   Filtering only `status != 3` would incorrectly let an old expired row unlock a confirmed booking.
+3. Without a status-3 booking, use `<bb_Id>_<YYYY-MM-DD>` in collection `boothLocks`.
 4. Read the Firestore document in a transaction, recheck SQL status on every transaction attempt,
    then update only `confirmed:false, status:"expired"`. Missing SQL evidence is skipped.
 5. Missing Firestore documents are reported and never created. MySQL rows are never changed.
