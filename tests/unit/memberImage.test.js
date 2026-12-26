@@ -1,0 +1,20 @@
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs/promises');
+const {saveMemberImage}=require('../../src/services/memberImage.service');
+test('member image validates size/type and creates an exclusive private file with targeted cleanup',async(t)=>{
+ const writes=[];const deleted=[];
+ t.mock.method(fs,'mkdir',async()=>{});
+ t.mock.method(fs,'writeFile',async(...args)=>writes.push(args));
+ t.mock.method(fs,'unlink',async file=>deleted.push(file));
+ const options={directory:'/synthetic-images',baseUrl:'https://media.example.invalid/picture'};
+ const image='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aDZkAAAAASUVORK5CYII=';
+ const result=await saveMemberImage(image,null,options);
+ assert.match(result.url,/^https:\/\/media\.example\.invalid\/picture\/[a-f0-9-]+\.png$/);
+ assert.deepEqual(writes[0][2],{flag:'wx',mode:0o600});
+ await result.cleanup();assert.equal(deleted[0],writes[0][0]);
+ await assert.rejects(saveMemberImage('not-an-image',null,options),{statusCode:400});
+ const oversized=Buffer.alloc(5*1024*1024+1);Buffer.from([255,216,255]).copy(oversized);
+ await assert.rejects(saveMemberImage(oversized.toString('base64'),null,options),{statusCode:400});
+ assert.deepEqual(await saveMemberImage('unchanged','unchanged',{}),{url:'unchanged'});
+});

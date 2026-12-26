@@ -16,6 +16,7 @@ const { backupRouter } = require("./routes/backup.routes");
 const { repairBoothLocksRouter } = require("./routes/repairBoothLocks.routes");
 
 const app = express();
+app.set('trust proxy', require('./config/trustedProxy').trustedProxies(process.env.TRUSTED_PROXY_CIDRS));
 
 const captureRawBody = (req, res, buf) => {
   if (buf && buf.length) {
@@ -23,7 +24,8 @@ const captureRawBody = (req, res, buf) => {
   }
 };
 
-app.use(cors({ origin: process.env.CORS_ORIGIN || "*" }));
+app.use(cors({ origin: process.env.CORS_ORIGIN || "*", exposedHeaders: ["X-Session-Token", "X-Request-ID"] }));
+app.use('/api', require('./routes/phase1.routes').createPhase1Router(require('./config/mysql').getPool()));
 app.use(express.json({ limit: "1mb", verify: captureRawBody }));
 app.use(express.urlencoded({ extended: true, verify: captureRawBody }));
 app.use(express.text({ type: "*/*", limit: "1mb", verify: captureRawBody }));

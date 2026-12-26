@@ -1,6 +1,6 @@
 const express = require('express');
 
-function createMemberRouter(connection) {
+function createMemberRouter(connection, options = {}) {
   const router = express.Router();
   router.post('/CheckUserName', express.json({ limit: '16kb' }), async (req, res) => {
     const name = req.body?.UserName;
@@ -22,6 +22,7 @@ function createMemberRouter(connection) {
       return res.json({ status: 'failed', message: 'ตรวจสอบไม่สำเร็จ!', data: null });
     }
   });
+  if (options.codec) router.use(require('./memberWrite.routes').createMemberWriteRouter(connection, options));
   return router;
 }
 

@@ -26,3 +26,6 @@ test('CheckUserName preserves PHP envelopes for empty, taken and available names
     assert.deepEqual(await response.json(), expected);
   }
 });
+
+const {contract}=require('../support/phase1Contract');
+contract('CheckUserName',async({post,username,assert})=>{assert.equal((await post('CheckUserName/index',{UserName:username})).body.data,false);assert.equal((await post('CheckUserName',{UserName:username+'new'})).body.data,true);});

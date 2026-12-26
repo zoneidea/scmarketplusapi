@@ -153,3 +153,11 @@ uses mysql2 directly (no mysqldump binary) and table read locks to include MyISA
 `POST /api/RepairBoothLocks` supports multiple booking dates and booth names, defaults to dry-run,
 and skips booth/dates where its SQL checks find an confirmed booking in status 3.
 See [date/name formats, apply behavior and concurrency limitations and request/response contract](docs/repair-booth-locks.md).
+
+## Phase 1 identity
+
+The twelve legacy identity endpoint names are mounted under `/api`, including their `/index`
+aliases. See [API contracts](docs/api/phase1-identity.md) and
+[configuration, migrations, app cutover and rollback](docs/operations/phase1-auth-transition.md).
+Use `npm run test:phase1:setup` and `npm run test:phase1` with an explicit isolated
+`PHASE1_TEST_DATABASE`; do not point tests at the shared application database.

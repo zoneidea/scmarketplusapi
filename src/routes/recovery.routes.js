@@ -1,13 +1,13 @@
 const express = require('express');
 const { createHash, randomBytes, randomUUID } = require('node:crypto');
 const { hashPassword } = require('../services/memberPassword.service');
-const { writeAudit } = require('../services/eventLog.service');
+const { writeAudit, auditRolledBack } = require('../services/eventLog.service');
 
 const digest = value => createHash('sha256').update(value).digest();
 const accepted = { status: 'success', message: 'หากบัญชีมีอีเมลที่ยืนยันแล้ว ระบบจะส่งวิธีตั้งรหัสผ่านใหม่ให้', data: null };
 const invalid = { status: 'failed', message: 'ข้อมูลกู้รหัสผ่านไม่ถูกต้องหรือหมดอายุ', data: null };
 
-function createRecoveryRouter(pool, { deliver, decryptEmail }) {
+function createRecoveryRouter(pool, { deliver, decryptEmail, codec }) {
   const router = express.Router();
   const parse = express.json({ limit: '16kb' });
   for (const [route, field, column] of [
@@ -43,6 +43,7 @@ function createRecoveryRouter(pool, { deliver, decryptEmail }) {
             try {
               await deliver(decryptEmail(account.mb_Email), token);
             } catch {
+              await writeAudit(pool, {requestId:req.requestId||randomUUID(), action:route, actor:{kind:'member',id:account.mb_Id}, outcome:'failed'});
               await pool.execute('DELETE FROM phase1_reset_challenges WHERE token_hash = ?', [hash]);
             }
           }
@@ -70,6 +71,7 @@ function createRecoveryRouter(pool, { deliver, decryptEmail }) {
       const passwordHash = await hashPassword(password);
       connection = await pool.getConnection();
       await connection.beginTransaction();
+      await connection.query('SELECT lock_id FROM phase1_member_write_lock WHERE lock_id=1 FOR UPDATE');
       const [[challenge]] = await connection.execute(
         'SELECT member_id FROM phase1_reset_challenges WHERE token_hash = ? AND expires_at > UTC_TIMESTAMP() FOR UPDATE', [hash],
       );
@@ -80,7 +82,7 @@ function createRecoveryRouter(pool, { deliver, decryptEmail }) {
       const id = challenge.member_id;
       await connection.execute("DELETE FROM phase1_sessions WHERE actor_kind = 'member' AND actor_id = ?", [id]);
       const [[account]] = await connection.execute(
-        `SELECT m.mb_Id FROM btmember m JOIN phase1_verified_emails v ON v.member_id = m.mb_Id
+        `SELECT m.* FROM btmember m JOIN phase1_verified_emails v ON v.member_id = m.mb_Id
          AND v.email_hash = UNHEX(m.mb_Email_hash)
          WHERE m.mb_Id = ? AND m.mb_Status IN ('A','B','Y') FOR UPDATE`, [id],
       );
@@ -93,11 +95,12 @@ function createRecoveryRouter(pool, { deliver, decryptEmail }) {
         'INSERT INTO phase1_credentials (member_id, password_hash) VALUES (?, ?) ON DUPLICATE KEY UPDATE password_hash = VALUES(password_hash)',
         [id, passwordHash],
       );
-      await writeAudit(connection, { requestId: randomUUID(), action: 'ResetPassword', actor: { kind: 'member', id }, outcome: 'applied' });
+      await connection.execute("UPDATE btmember SET mb_Password='!node-managed!', loginStatus='N', UUID=NULL, devicename=NULL, token=NULL WHERE mb_Id=?",[id]);
+      await writeAudit(connection, { requestId: randomUUID(), action: 'ResetPassword', actor: { kind: 'member', id }, outcome: 'applied', ...(codec ? {codec, before:account, after:{loginStatus:'N',credential_updated:true,sessions_revoked:true}} : {}) });
       await connection.commit();
       return res.json({ status: 'success', message: '', data: null });
     } catch {
-      if (connection) await connection.rollback().catch(() => {});
+      if (connection) { await connection.rollback().catch(() => {}); auditRolledBack(); }
       return res.status(500).json({ status: 'failed', message: 'Internal server error', data: null });
     } finally {
       connection?.release();

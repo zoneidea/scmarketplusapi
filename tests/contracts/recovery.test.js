@@ -16,7 +16,7 @@ test('recovery requires verified email, conceals account existence and redeems o
     password: process.env.PHASE1_TEST_PASSWORD, database: process.env.PHASE1_TEST_DATABASE });
   t.after(() => pool.end());
   await verifyTestDatabase(pool);
-  const username = randomUUID();
+  const username = randomUUID().slice(0,20);
   const email = username + '@example.invalid';
   const hash = createHash('sha256').update(email).digest('hex');
   const [member] = await pool.execute(
