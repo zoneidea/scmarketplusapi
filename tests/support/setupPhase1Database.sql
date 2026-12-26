@@ -1,1 +1,15 @@
 CREATE DATABASE IF NOT EXISTS scmarketplus_phase1_test CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+USE scmarketplus_phase1_test;
+CREATE TABLE IF NOT EXISTS btmember (
+  mb_Id INT PRIMARY KEY AUTO_INCREMENT, mb_Status CHAR(1) NOT NULL,
+  UUID VARCHAR(255), devicename VARCHAR(255), loginStatus CHAR(1), token VARCHAR(255),
+  mb_UserName VARCHAR(255), mb_Email VARCHAR(255), mb_Email_hash CHAR(64),
+  mb_Name VARCHAR(255), mb_Type VARCHAR(10), mb_Password VARCHAR(255)
+) ENGINE=InnoDB;
+ALTER TABLE btmember
+  ADD COLUMN IF NOT EXISTS mb_UserName VARCHAR(255),
+  ADD COLUMN IF NOT EXISTS mb_Email VARCHAR(255),
+  ADD COLUMN IF NOT EXISTS mb_Email_hash CHAR(64),
+  ADD COLUMN IF NOT EXISTS mb_Name VARCHAR(255),
+  ADD COLUMN IF NOT EXISTS mb_Type VARCHAR(10),
+  ADD COLUMN IF NOT EXISTS mb_Password VARCHAR(255);

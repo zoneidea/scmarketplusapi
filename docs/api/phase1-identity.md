@@ -37,3 +37,25 @@ Run the HTTP and database contract with the isolated schema:
 ```sh
 PHASE1_TEST_DATABASE=scmarketplus_phase1_test node --test tests/contracts/memberIdentity.test.js
 ```
+
+### Recovery and member login under test
+
+Run `tests/support/setupPhase1Database.sql` and both identity migrations against the
+synthetic database before the recovery contract test. Restrict the fixture setup to a
+local test server. The verified email hash must be written by a trusted enrollment
+process after proving ownership. Changing the account email invalidates eligibility
+until its new hash is verified. Historical addresses do not qualify by default.
+
+`CreateTempPassword` accepts `UserName`, and `ForgetPassword` accepts `Email`.
+Both return the same acknowledgement for known and unknown accounts. The delivery
+adapter receives the verified address and a random single-use token. Existing
+unexpired challenges suppress repeat deliveries. `ResetPassword` accepts
+`ResetToken` and the new plaintext `Password` over HTTPS. It stores a scrypt hash,
+revokes the member session and records audit in the redemption transaction.
+
+The Phase 1 `CheckLogin` router accepts the plaintext password over HTTPS. Modern
+credentials take precedence over legacy credentials, and a successful login supplies
+the bearer token in `X-Session-Token`. Use the same route with Authorization for session
+resume. The isolated test connects recovery to member login, with a fake email sender.
+The routers require production identity enrollment, a trusted mail adapter, abuse
+limits, and the app transition before they can be mounted on the deployed API.
