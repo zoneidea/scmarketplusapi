@@ -15,10 +15,10 @@ async function issueSession(connection, actor, ttlSeconds) {
   return token;
 }
 
-async function readSession(connection, token) {
+async function readSession(connection, token, lock = false) {
   if (!validToken(token)) return null;
   const [[actor]] = await connection.execute(
-    'SELECT actor_kind AS kind, actor_id AS id FROM phase1_sessions WHERE token_hash = ? AND expires_at > UTC_TIMESTAMP()',
+    'SELECT actor_kind AS kind, actor_id AS id FROM phase1_sessions WHERE token_hash = ? AND expires_at > UTC_TIMESTAMP()' + (lock ? ' FOR UPDATE' : ''),
     [digest(token)],
   );
   return actor || null;

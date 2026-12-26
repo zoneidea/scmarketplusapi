@@ -1,15 +1,15 @@
 const { readSession } = require('../services/session.service');
 
-async function resolveActor(connection, authorization) {
+async function resolveActor(connection, authorization, lock = false) {
   const match = /^Bearer ([A-Za-z0-9_-]{43})$/.exec(authorization || '');
   if (!match) return null;
 
-  const session = await readSession(connection, match[1]);
+  const session = await readSession(connection, match[1], lock);
   if (!session) return null;
 
   if (session.kind === 'member') {
     const [[member]] = await connection.execute(
-      'SELECT mb_Status FROM btmember WHERE mb_Id = ?', [session.id],
+      'SELECT mb_Status FROM btmember WHERE mb_Id = ?' + (lock ? ' FOR UPDATE' : ''), [session.id],
     );
     if (!member || !['A', 'B', 'Y'].includes(member.mb_Status)) return null;
     return session;

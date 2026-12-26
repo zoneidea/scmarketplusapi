@@ -23,3 +23,17 @@ lifetime of at most 24 hours. Authorization resolves account status and staff sc
 from the database on each request. Audit inserts store a request ID, action, actor and
 outcome. Callers pass the same connection as their business transaction so a rollback
 also rolls back successful action audit records.
+
+The isolated member identity router exposes POST `/TokenMember`, `/Logout`, and
+`/RequestDelMember`. Mount it during Phase 1 integration. These operations accept
+a member session and check `member_id`, `mb_Id`, or `MemberID`, respectively,
+against the authenticated account. Responses use the legacy status/message/data
+envelope. Authorization failures use HTTP 401 or 403. TokenMember omits the FCM
+token from its response, and logout and account closure clear the stored FCM token.
+Logout revokes the active session, and account closure marks the account as F.
+
+Run the HTTP and database contract with the isolated schema:
+
+```sh
+PHASE1_TEST_DATABASE=scmarketplus_phase1_test node --test tests/contracts/memberIdentity.test.js
+```
